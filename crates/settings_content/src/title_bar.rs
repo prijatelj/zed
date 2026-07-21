@@ -115,6 +115,17 @@ pub struct TitleBarSettingsContent {
     ///
     /// Default: false
     pub show_menus: Option<bool>,
+    /// Whether to show the title bar (Linux and FreeBSD only).
+    ///
+    /// When false on Linux or FreeBSD, the entire title bar region is hidden,
+    /// reclaiming its vertical space for the editor. This is useful in tiling
+    /// window managers. On other platforms this setting has no effect.
+    ///
+    /// Note: with client-side decorations (the default on Linux), hiding the
+    /// title bar also removes the window controls (minimize, maximize, close).
+    ///
+    /// Default: true
+    pub show: Option<bool>,
     /// The layout of window control buttons in the title bar (Linux only).
     ///
     /// This can be set to "platform_default" to follow the system configuration, or

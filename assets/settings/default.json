@@ -560,6 +560,8 @@
     "show_sign_in": true,
     // Whether to show the menus in the titlebar.
     "show_menus": false,
+    // Whether to show the title bar (Linux only).
+    "show": true,
     // The layout of window control buttons in the title bar (Linux only).
     "button_layout": "platform_default",
   },

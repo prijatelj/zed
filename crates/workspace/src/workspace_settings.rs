@@ -214,3 +214,22 @@ impl Settings for StatusBarSettings {
         }
     }
 }
+
+/// Resolved title-bar visibility setting for use by the workspace layout layer.
+///
+/// Per-item title-bar settings (branch name, user picture, etc.) live in
+/// `title_bar::TitleBarSettings`.  That crate depends on `workspace` so it
+/// cannot be imported here; only the single workspace-level visibility bit is
+/// carried here.
+#[derive(Copy, Clone, Debug, Deserialize, RegisterSetting)]
+pub struct TitleBarSettings {
+    pub show: bool,
+}
+
+impl Settings for TitleBarSettings {
+    fn from_settings(content: &settings::SettingsContent) -> Self {
+        TitleBarSettings {
+            show: content.title_bar.clone().unwrap().show.unwrap(),
+        }
+    }
+}
