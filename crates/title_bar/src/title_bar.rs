@@ -38,7 +38,7 @@ use project::{
     trusted_worktrees::TrustedWorktrees,
 };
 use remote::RemoteConnectionOptions;
-use settings::{Settings as _, SettingsStore};
+use settings::{Settings as _, SettingsStore, TitleBarVisibility};
 
 use std::any::TypeId;
 use std::sync::Arc;
@@ -51,6 +51,8 @@ use ui::{
 };
 use update_version::UpdateVersion;
 use util::ResultExt;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+use workspace::ToggleTitleBar;
 use workspace::{
     AccessibleMode, MultiWorkspace, ToggleWorktreeSecurity, Workspace,
     notifications::{NotifyResultExt, NotifyTaskExt as _},
@@ -100,9 +102,12 @@ pub fn init(cx: &mut App) {
         let Some(window) = window else {
             return;
         };
-        let multi_workspace = workspace.multi_workspace().cloned();
-        let item = cx.new(|cx| TitleBar::new("title-bar", workspace, multi_workspace, window, cx));
-        workspace.set_titlebar_item(item.into(), window, cx);
+        if TitleBarSettings::get_global(cx)
+            .show
+            .should_show(window.is_fullscreen())
+        {
+            create_title_bar_item(workspace, window, cx);
+        }
 
         workspace.register_action(|_workspace, _: &UseClassicLayout, _window, cx| {
             set_window_layout(WindowLayout::Editor(None), cx);
@@ -168,8 +173,65 @@ pub fn init(cx: &mut App) {
                 });
             }
         });
+
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        workspace.register_action(|workspace, _: &ToggleTitleBar, window, cx| {
+            if workspace.titlebar_item().is_some() {
+                workspace.clear_titlebar_item(window, cx);
+            } else {
+                create_title_bar_item(workspace, window, cx);
+            }
+        });
+
+        // Re-apply visibility only when the `title_bar.show` setting itself
+        // changes, so an unrelated settings reload doesn't reset a runtime
+        // `ToggleTitleBar` that diverges from the persisted setting.
+        let mut last_visibility = TitleBarSettings::get_global(cx).show;
+        cx.observe_global_in::<SettingsStore>(window, move |workspace, window, cx| {
+            let visibility = TitleBarSettings::get_global(cx).show;
+            if visibility != last_visibility {
+                last_visibility = visibility;
+                apply_title_bar_visibility(workspace, window, cx);
+            }
+        })
+        .detach();
+
+        // `HideInFullScreen` needs the title bar re-evaluated as the window
+        // enters and leaves fullscreen. Other modes are left untouched here so
+        // this does not clobber a runtime toggle on ordinary window resizes.
+        cx.observe_window_bounds(window, |workspace, window, cx| {
+            if TitleBarSettings::get_global(cx).show == TitleBarVisibility::HideInFullScreen {
+                apply_title_bar_visibility(workspace, window, cx);
+            }
+        })
+        .detach();
     })
     .detach();
+}
+
+fn create_title_bar_item(
+    workspace: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let multi_workspace = workspace.multi_workspace().cloned();
+    let item = cx.new(|cx| TitleBar::new("title-bar", workspace, multi_workspace, window, cx));
+    workspace.set_titlebar_item(item.into(), window, cx);
+}
+
+fn apply_title_bar_visibility(
+    workspace: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let should_show = TitleBarSettings::get_global(cx)
+        .show
+        .should_show(window.is_fullscreen());
+    match (should_show, workspace.titlebar_item().is_some()) {
+        (true, false) => create_title_bar_item(workspace, window, cx),
+        (false, true) => workspace.clear_titlebar_item(window, cx),
+        _ => {}
+    }
 }
 
 /// Hides or shows the panel layout actions in the command palette based on

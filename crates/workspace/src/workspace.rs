@@ -156,8 +156,8 @@ use util::{
 use uuid::Uuid;
 pub use workspace_settings::{
     AccessibleMode, AutosaveSetting, BottomDockLayout, EncodingDisplayOptions, FocusFollowsMouse,
-    RestoreOnStartupBehavior, StatusBarSettings, TabBarSettings, TitleBarSettings,
-    WorkspaceSettings, observe_accessible_mode,
+    RestoreOnStartupBehavior, StatusBarSettings, TabBarSettings, WorkspaceSettings,
+    observe_accessible_mode,
 };
 use zed_actions::{Spawn, feedback::FileBugReport, theme::ToggleMode};
 
@@ -1399,7 +1399,6 @@ pub struct Workspace {
     toast_layer: Entity<ToastLayer>,
     titlebar_item: Option<AnyView>,
     titlebar_focus_handle: FocusHandle,
-    show_title_bar: bool,
     region_focus_handles: RegionFocusHandles,
     notifications: Notifications,
     suppressed_notifications: HashSet<NotificationId>,
@@ -1790,13 +1789,6 @@ impl Workspace {
 
         let subscriptions = vec![
             cx.observe_window_activation(window, Self::on_window_activation_changed),
-            cx.observe_global::<SettingsStore>(|workspace, cx| {
-                let show = TitleBarSettings::get_global(cx).show;
-                if workspace.show_title_bar != show {
-                    workspace.show_title_bar = show;
-                    cx.notify();
-                }
-            }),
             cx.observe_window_bounds(window, move |this, window, cx| {
                 if !window.is_window_active() {
                     return;
@@ -1860,7 +1852,6 @@ impl Workspace {
             toast_layer,
             titlebar_item: None,
             titlebar_focus_handle: cx.focus_handle(),
-            show_title_bar: TitleBarSettings::get_global(cx).show,
             region_focus_handles: RegionFocusHandles::new(cx),
             notifications: Notifications::default(),
             suppressed_notifications: HashSet::default(),
@@ -2629,10 +2620,6 @@ impl Workspace {
         StatusBarSettings::get_global(cx).show
     }
 
-    pub fn title_bar_visible(&self) -> bool {
-        self.show_title_bar
-    }
-
     pub fn multi_workspace(&self) -> Option<&WeakEntity<MultiWorkspace>> {
         self.multi_workspace.as_ref()
     }
@@ -2997,6 +2984,11 @@ impl Workspace {
 
     pub fn set_titlebar_item(&mut self, item: AnyView, _: &mut Window, cx: &mut Context<Self>) {
         self.titlebar_item = Some(item);
+        cx.notify();
+    }
+
+    pub fn clear_titlebar_item(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.titlebar_item = None;
         cx.notify();
     }
 
@@ -7511,8 +7503,7 @@ impl Workspace {
 
     /// Multiworkspace uses this to add workspace action handling to itself
     pub fn actions(&self, div: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let div = self
-            .add_workspace_actions_listeners(div, window, cx)
+        self.add_workspace_actions_listeners(div, window, cx)
             .on_action(cx.listener(
                 |_workspace, action_sequence: &settings::ActionSequence, window, cx| {
                     for action in &action_sequence.0 {
@@ -7909,15 +7900,7 @@ impl Workspace {
                 workspace.focus_center_pane(window, cx);
             }))
             .on_action(cx.listener(Workspace::clear_bookmarks))
-            .on_action(cx.listener(Workspace::cancel));
-
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-        let div = div.on_action(cx.listener(|this, _: &ToggleTitleBar, _, cx| {
-            this.show_title_bar = !this.show_title_bar;
-            cx.notify();
-        }));
-
-        div
+            .on_action(cx.listener(Workspace::cancel))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -9089,45 +9072,36 @@ impl Render for Workspace {
             // a tab group: region navigation lands on the first control (per
             // the ARIA toolbar pattern), Tab steps through them, and arrow keys
             // move between them once focus is inside.
-            // On Linux/FreeBSD the title bar can be hidden via `title_bar.show`
-            // or the `ToggleTitleBar` action to reclaim vertical space.
-            .when_some(
-                if !cfg!(any(target_os = "linux", target_os = "freebsd")) || self.show_title_bar {
-                    self.titlebar_item.clone()
-                } else {
-                    None
-                },
-                |this, item| {
-                    this.child(
-                        div()
-                            .id("titlebar-region")
-                            .track_focus(&self.titlebar_focus_handle)
-                            .tab_group()
-                            .role(gpui::Role::Toolbar)
-                            .aria_label("Title bar")
-                            .on_key_down(cx.listener(
-                                |workspace, event: &gpui::KeyDownEvent, window, cx| {
-                                    if event.keystroke.modifiers.modified() {
-                                        return;
+            .when_some(self.titlebar_item.clone(), |this, item| {
+                this.child(
+                    div()
+                        .id("titlebar-region")
+                        .track_focus(&self.titlebar_focus_handle)
+                        .tab_group()
+                        .role(gpui::Role::Toolbar)
+                        .aria_label("Title bar")
+                        .on_key_down(cx.listener(
+                            |workspace, event: &gpui::KeyDownEvent, window, cx| {
+                                if event.keystroke.modifiers.modified() {
+                                    return;
+                                }
+                                match event.keystroke.key.as_str() {
+                                    "right" => {
+                                        workspace.move_titlebar_item_focus(true, window, cx);
+                                        cx.stop_propagation();
                                     }
-                                    match event.keystroke.key.as_str() {
-                                        "right" => {
-                                            workspace.move_titlebar_item_focus(true, window, cx);
-                                            cx.stop_propagation();
-                                        }
-                                        "left" => {
-                                            workspace.move_titlebar_item_focus(false, window, cx);
-                                            cx.stop_propagation();
-                                        }
-                                        _ => {}
+                                    "left" => {
+                                        workspace.move_titlebar_item_focus(false, window, cx);
+                                        cx.stop_propagation();
                                     }
-                                },
-                            ))
-                            .w_full()
-                            .child(item),
-                    )
-                },
-            )
+                                    _ => {}
+                                }
+                            },
+                        ))
+                        .w_full()
+                        .child(item),
+                )
+            })
             .on_modifiers_changed(move |_, _, cx| {
                 for &id in &notification_entities {
                     cx.notify(id);

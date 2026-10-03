@@ -135,7 +135,10 @@ To disable this behavior use:
     "show_user_picture": true,      // Show/hide user avatar
     "show_user_menu": true,         // Show/hide app user button
     "show_sign_in": true,           // Show/hide sign-in button
-    "show_menus": false             // Show/hide menus
+    "show_menus": false,            // Show/hide menus
+    // When to show the title bar (Linux and FreeBSD only):
+    // "always" | "never" | "hide_in_full_screen"
+    "show": "always"
   },
 ```
 

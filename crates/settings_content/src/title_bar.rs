@@ -78,6 +78,52 @@ impl From<String> for WindowButtonLayoutContent {
     }
 }
 
+/// Controls when the title bar is visible.
+///
+/// Only has an effect on Linux and FreeBSD.
+#[derive(
+    Copy,
+    Clone,
+    PartialEq,
+    Default,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    MergeFrom,
+    Debug,
+    strum::VariantArray,
+    strum::VariantNames,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleBarVisibility {
+    /// Always show the title bar.
+    #[default]
+    Always,
+    /// Never show the title bar.
+    Never,
+    /// Hide the title bar only while the window is fullscreen.
+    HideInFullScreen,
+}
+
+impl TitleBarVisibility {
+    /// Resolves whether the title bar should currently be shown.
+    ///
+    /// On platforms other than Linux and FreeBSD this always returns `true`, so
+    /// the setting is a no-op there (the same pattern the Linux-only
+    /// `button_layout` follows).
+    pub fn should_show(&self, is_fullscreen: bool) -> bool {
+        let platform_supports_hiding = cfg!(any(target_os = "linux", target_os = "freebsd"));
+        if !platform_supports_hiding {
+            return true;
+        }
+        match self {
+            TitleBarVisibility::Always => true,
+            TitleBarVisibility::Never => false,
+            TitleBarVisibility::HideInFullScreen => !is_fullscreen,
+        }
+    }
+}
+
 #[with_fallible_options]
 #[derive(Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema, MergeFrom, Debug)]
 pub struct TitleBarSettingsContent {
@@ -115,17 +161,21 @@ pub struct TitleBarSettingsContent {
     ///
     /// Default: false
     pub show_menus: Option<bool>,
-    /// Whether to show the title bar (Linux and FreeBSD only).
+    /// When to show the title bar (Linux and FreeBSD only).
     ///
-    /// When false on Linux or FreeBSD, the entire title bar region is hidden,
-    /// reclaiming its vertical space for the editor. This is useful in tiling
-    /// window managers. On other platforms this setting has no effect.
+    /// - "always": always show the title bar.
+    /// - "never": always hide the title bar, reclaiming its vertical space for
+    ///   the editor. Useful in tiling window managers.
+    /// - "hide_in_full_screen": hide the title bar only while the window is
+    ///   fullscreen.
+    ///
+    /// On other platforms this setting has no effect.
     ///
     /// Note: with client-side decorations (the default on Linux), hiding the
     /// title bar also removes the window controls (minimize, maximize, close).
     ///
-    /// Default: true
-    pub show: Option<bool>,
+    /// Default: "always"
+    pub show: Option<TitleBarVisibility>,
     /// The layout of window control buttons in the title bar (Linux only).
     ///
     /// This can be set to "platform_default" to follow the system configuration, or
@@ -134,4 +184,33 @@ pub struct TitleBarSettingsContent {
     ///
     /// Default: "platform_default"
     pub button_layout: Option<WindowButtonLayoutContent>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TitleBarVisibility;
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn should_show_resolves_each_variant() {
+        assert!(TitleBarVisibility::Always.should_show(false));
+        assert!(TitleBarVisibility::Always.should_show(true));
+        assert!(!TitleBarVisibility::Never.should_show(false));
+        assert!(!TitleBarVisibility::Never.should_show(true));
+        assert!(TitleBarVisibility::HideInFullScreen.should_show(false));
+        assert!(!TitleBarVisibility::HideInFullScreen.should_show(true));
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    #[test]
+    fn setting_is_a_noop_off_linux() {
+        for visibility in [
+            TitleBarVisibility::Always,
+            TitleBarVisibility::Never,
+            TitleBarVisibility::HideInFullScreen,
+        ] {
+            assert!(visibility.should_show(false));
+            assert!(visibility.should_show(true));
+        }
+    }
 }
